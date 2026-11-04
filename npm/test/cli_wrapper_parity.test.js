@@ -251,3 +251,45 @@ test("docdex CLI wrapper: `doctor` exits non-zero and reports unsupported platfo
   assert.equal(spawnCalls, 0);
   assert.equal(existsCalls, 0);
 });
+
+
+for (const entry of ["bin/docdex.js", "lib/cli_entry.js"]) {
+  for (const args of [["delegation"], ["delegation", "agents", "--json"],
+    ["delegation", "savings"], ["delegation", "--help"], ["delegation", "invalid"]]) {
+    test(`${entry}: delegation arguments ${JSON.stringify(args)} preserve child behavior`, async () => {
+      const scriptPath = path.join(__dirname, "..", entry);
+      const prefix = entry.startsWith("bin/") ? "../lib/" : "./";
+      const calls = [];
+      const exit = args.includes("invalid") ? 2 : 0;
+      const result = await runScriptWithMocks(scriptPath, {
+        argv: ["node", scriptPath, ...args],
+        mocks: {
+          [prefix + "platform"]: {
+            UnsupportedPlatformError: class extends Error {},
+            detectPlatformKey: () => "darwin-arm64"
+          },
+          [prefix + "paths"]: {
+            resolveDistBaseCandidates: () => ["/fixture/dist"],
+            resolveDistBaseDir: () => "/fixture/dist"
+          },
+          [prefix + "update_check"]: {
+            checkForUpdateOnce: async () => {},
+            resolveCurrentVersion: () => "0.2.99"
+          },
+          "node:fs": { existsSync: () => true, readFileSync: () => { throw new Error("no metadata"); } },
+          "node:child_process": {
+            spawn: (binary, childArgs, options) => {
+              calls.push({ binary, args: Array.from(childArgs), options });
+              return { on: (event, callback) => { if (event === "exit") callback(exit); } };
+            }
+          }
+        }
+      });
+      assert.equal(calls.length, 1);
+      assert.deepEqual(calls[0].args, args.length === 1 ? ["delegation", "--help"] : args);
+      assert.equal(calls[0].options.stdio, "inherit");
+      assert.equal(result.exitCode, exit);
+      assert.equal(result.stderr, "");
+    });
+  }
+}

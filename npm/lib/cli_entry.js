@@ -240,7 +240,11 @@ async function run() {
   });
 
   const env = { ...process.env };
-  const child = spawn(binaryPath, process.argv.slice(2), { stdio: "inherit", env });
+  // Older native binaries report bare group help as startup_config_invalid.
+  const childArgs = argv.length === 1 && argv[0] === "delegation"
+    ? ["delegation", "--help"]
+    : argv;
+  const child = spawn(binaryPath, childArgs, { stdio: "inherit", env });
   child.on("exit", (code) => process.exit(code ?? 1));
   child.on("error", (err) => {
     console.error(`[docdex] failed to launch binary: ${err.message}`);
